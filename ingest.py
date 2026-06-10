@@ -11,6 +11,12 @@ import hashlib
 import json
 from datetime import datetime
 
+try:
+    from pdfminer.high_level import extract_text as extract_pdf_text
+    PDF_SUPPORT = True
+except ImportError:
+    PDF_SUPPORT = False
+
 RAW_FOLDER = "raw"
 WIKI_FOLDER = "wiki"
 LOG_FILE = "logs/ingestion.json"
@@ -38,9 +44,25 @@ def ask_llm(prompt, model="mistral"):
     )
     return result.stdout.decode().strip()
 
+def read_file(file_path, filename):
+    ext = os.path.splitext(filename)[1].lower()
+    if ext == ".pdf":
+        if not PDF_SUPPORT:
+            print(f"  Skipping {filename} — run: pip3 install pdfminer.six")
+            return None
+        content = extract_pdf_text(file_path)
+        if not content or not content.strip():
+            print(f"  Skipping {filename} — PDF appears to be scanned/image-only")
+            return None
+        return content
+    else:
+        with open(file_path, "r", encoding="utf-8", errors="ignore") as f:
+            return f.read()
+
 def process_file(file_path, filename):
-    with open(file_path, "r", encoding="utf-8", errors="ignore") as f:
-        content = f.read()
+    content = read_file(file_path, filename)
+    if not content:
+        return None
 
     print(f"  Processing: {filename}")
 
@@ -88,7 +110,8 @@ def main():
     os.makedirs("logs", exist_ok=True)
 
     log = load_log()
-    files = [f for f in os.listdir(RAW_FOLDER) if not f.startswith(".")]
+    supported = (".txt", ".md", ".pdf")
+    files = [f for f in os.listdir(RAW_FOLDER) if not f.startswith(".") and f.lower().endswith(supported)]
 
     if not files:
         print("No files in /raw. Drop documents there and re-run.")
